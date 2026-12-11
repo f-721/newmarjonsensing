@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>対局履歴 | 麻雀センシング</title>
+  <link rel="stylesheet" href="/monitor/monitor.css">
+  <script defer src="/monitor/vendor/chart.min.js"></script>
+  <script defer src="/monitor/common.js"></script>
+  <script defer src="/monitor/history.js"></script>
+</head>
+<body>
+<main class="stack">
+  <header class="page-header">
+    <h1>対局履歴</h1>
+    <nav class="actions"><a href="/admin">対局管理</a><a href="/">共有モニター</a></nav>
+  </header>
+  <div class="actions">
+    <label>対局<select id="sessions"></select></label>
+    <button id="reload">一覧を更新</button>
+  </div>
+  <p id="history-status" class="message" role="status"></p>
+  <div id="details" class="stack" hidden>
+    <section class="panel stack">
+      <h2 id="session-title"></h2>
+      <p id="session-meta"></p>
+      <div id="downloads" class="actions"></div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>プレイヤー</th><th>初期席</th><th>平均 BPM</th><th>最大</th><th>最小</th>
+          <th>基準</th><th>標準偏差</th><th>基準からの最大変化量</th></tr></thead>
+        <tbody id="statistics"></tbody>
+      </table></div>
+      <details><summary>表示モードの変更履歴</summary><ul id="changes"></ul></details>
+    </section>
+    <section class="panel stack">
+      <div class="section-heading">
+        <h2>対局中の心拍数</h2>
+        <label>表示プレイヤー<select id="series"></select></label>
+      </div>
+      <div class="actions range-controls">
+        <button id="zoom-in">拡大</button><button id="zoom-out">縮小</button><button id="zoom-reset">全区間</button>
+        <label>開始位置<input id="range-start" type="range" min="0" value="0" step="1"></label>
+        <label>終了位置<input id="range-end" type="range" min="0" value="0" step="1"></label>
+        <span id="range-label"></span>
+      </div>
+      <div class="chart history-chart"><canvas id="history-chart" role="img" aria-label="対局全体の心拍数とイベント"></canvas></div>
+    </section>
+    <section class="panel stack">
+      <h2>ゲームイベント</h2>
+      <p id="no-events">記録されたイベントはありません</p>
+      <div id="events-table" class="table-scroll"><table>
+        <thead><tr><th>発生時刻</th><th>種別</th><th>発生者</th><th>捨て牌を出した人</th><th>局</th><th>備考</th><th>流局時の状態</th></tr></thead>
+        <tbody id="events"></tbody>
+      </table></div>
+    </section>
+    <div><button id="delete" class="danger">この対局を削除</button></div>
+  </div>
+</main>
+</body>
+</html>

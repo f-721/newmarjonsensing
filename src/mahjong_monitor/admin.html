@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>対局管理 | 麻雀センシング</title>
+  <link rel="stylesheet" href="/monitor/monitor.css">
+  <script defer src="/monitor/common.js"></script>
+  <script defer src="/monitor/admin.js"></script>
+</head>
+<body>
+<main>
+  <header class="page-header">
+    <div><h1>対局管理</h1><p id="state-label">接続中</p></div>
+    <nav class="actions"><a href="/">共有モニター</a><a href="/table">卓中央モニター</a><a href="/history">履歴・CSV</a></nav>
+  </header>
+  <p id="message" class="message" role="status"></p>
+  <div class="admin-grid">
+    <section class="panel stack">
+      <h2>Watch接続状況</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th>デバイス</th><th>状態</th><th>最終受信</th><th>BPM</th></tr></thead>
+        <tbody id="devices"></tbody>
+      </table></div>
+    </section>
+    <form id="session-form" class="panel stack">
+      <h2>対局・プレイヤー設定</h2>
+      <div class="actions">
+        <label>対局名<input name="session_name" maxlength="120" required></label>
+        <label>対局形式<select name="format"><option>東風戦</option><option selected>半荘戦</option><option>その他</option></select></label>
+      </div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>枠</th><th>名前</th><th>Watch</th><th>初期席</th></tr></thead>
+        <tbody id="player-inputs"></tbody>
+      </table></div>
+      <p id="assignment-error" class="message" data-error="true" role="status" hidden></p>
+      <label class="actions"><input id="consent" type="checkbox">参加者全員の記録・共有への同意を確認した</label>
+      <div class="actions"><button class="primary" id="save">設定を保存</button></div>
+    </form>
+    <section class="panel stack">
+      <h2>基準心拍数と対局進行</h2>
+      <form id="baseline-form" class="actions">
+        <label>取得時間（秒）<input name="duration" type="number" min="1" max="3600" value="60" required></label>
+        <button id="baseline">基準心拍数を取得</button>
+      </form>
+      <progress id="progress" max="1" value="0" aria-label="基準心拍取得の進捗"></progress>
+      <p id="baseline-status">対局設定を保存してください</p>
+      <div class="table-scroll"><table>
+        <thead><tr><th>プレイヤー</th><th>実測秒</th><th>補填秒</th><th>平均 BPM</th></tr></thead>
+        <tbody id="baseline-data"></tbody>
+      </table></div>
+      <form id="resume-form" class="actions hand-fields" hidden>
+        <button type="submit" class="primary">対局開始</button>
+      </form>
+      <div class="actions">
+        <button id="start" class="primary" disabled>対局開始</button>
+        <button id="end" class="danger" disabled>対局終了</button>
+      </div>
+    </section>
+    <form id="display-form" class="panel stack">
+      <h2>共有モニター設定</h2>
+      <div class="actions">
+        <label>表示モード<select name="mode"></select></label>
+        <label>表示範囲<select name="window_seconds"><option value="30">30秒</option><option value="60" selected>60秒</option><option value="120">120秒</option></select></label>
+        <button id="display">表示設定を適用</button>
+      </div>
+    </form>
+    <form id="event-form" class="panel stack wide">
+      <h2>ゲームイベント</h2>
+      <div class="actions">
+        <label>イベント<select name="kind"></select></label>
+        <label>発生者<select name="player_id"></select></label>
+        <label>局情報<input name="round_info" maxlength="100" placeholder="東1局 0本場"></label>
+        <label>発生時刻（空欄で現在）<input name="occurred_at" type="datetime-local" step="1"></label>
+      </div>
+      <label>備考<textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+      <div class="actions"><button id="event" disabled>イベントを記録</button></div>
+    </form>
+  </div>
+</main>
+</body>
+</html>

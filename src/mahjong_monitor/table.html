@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>卓中央モニター</title>
+  <link rel="stylesheet" href="/monitor/monitor.css">
+  <link rel="stylesheet" href="/monitor/table.css">
+  <script defer src="/monitor/vendor/chart.min.js"></script>
+  <script defer src="/monitor/common.js"></script>
+  <script defer src="/monitor/table-events.js"></script>
+  <script defer src="/monitor/monitor.js"></script>
+</head>
+<body>
+  <main class="dashboard table-monitor">
+    <header class="page-header">
+      <div>
+        <h1>卓中央モニター</h1>
+        <p id="connection" role="status">接続中</p>
+      </div>
+      <div class="actions">
+        <label id="window-control">表示範囲
+          <select id="window"><option value="">管理設定に従う</option><option value="30">30秒</option><option value="60">60秒</option><option value="120">120秒</option></select>
+        </label>
+        <a id="admin-link" href="/admin" hidden>対局管理</a>
+        <button id="fullscreen" type="button">全画面</button>
+      </div>
+      <div class="actions draw-actions" hidden>
+        <button type="button" id="draw-start">流局</button>
+        <button type="button" id="draw-confirm" hidden disabled>流局を確定</button>
+        <button type="button" id="draw-cancel" hidden>取消</button>
+      </div>
+      <form id="hand-actions" class="actions hand-fields" hidden>
+        <button type="submit" class="primary">対局開始</button>
+      </form>
+      <p id="table-result" role="status" hidden></p>
+    </header>
+    <div id="cards" class="dashboard-grid"></div>
+    <template id="player-card">
+      <section class="panel player-card">
+        <div class="card-heading"><h2></h2><span class="seat"></span><span class="dealer-badge" hidden>親</span><span class="connection-badge"></span></div>
+        <div class="metrics">
+          <div class="metric current" data-field="bpm"><span>現在の心拍数</span><strong>—</strong><small>BPM</small></div>
+          <div class="metric" data-field="baseline_bpm"><span>基準心拍数</span><strong>—</strong><small>BPM</small></div>
+          <div class="metric" data-field="difference"><span>基準との差</span><strong>—</strong><small>BPM</small></div>
+          <div class="metric" data-field="change_10s"><span>直近10秒の変化</span><strong>—</strong><small>BPM</small></div>
+        </div>
+        <div class="chart"><canvas role="img" aria-label="直近の心拍数グラフ"></canvas></div>
+        <label class="draw-choice" hidden>流局時の状態
+          <select>
+            <option value="">選択してください</option>
+            <option>テンパイ</option>
+            <option>ノーテン</option>
+          </select>
+        </label>
+        <div class="table-events" hidden>
+          <div class="event-buttons">
+            <button type="button" data-kind="リーチ">リーチ</button>
+            <button type="button" data-kind="ツモ">ツモ</button>
+            <button type="button" data-kind="ロン">ロン</button>
+          </div>
+          <form class="ron-form" hidden>
+            <select aria-label="捨て牌を出したプレイヤー" required></select>
+            <button type="submit">ロンを記録</button>
+            <button type="button" class="cancel-ron">取消</button>
+          </form>
+          <p class="event-status" role="status" hidden></p>
+        </div>
+      </section>
+    </template>
+  </main>
+</body>
+</html>

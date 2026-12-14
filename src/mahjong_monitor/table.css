@@ -144,3 +144,8 @@
   color: var(--accent);
   font-size: clamp(10px, 1.7vmin, 16px);
 }
+
+.table-monitor [data-player-count="3"] [data-seat="西"] {
+  left: 50cqw;
+  width: calc(100cqw - 18px);
+}

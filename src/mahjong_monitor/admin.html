@@ -27,6 +27,7 @@
       <h2>対局・プレイヤー設定</h2>
       <div class="actions">
         <label>対局名<input name="session_name" maxlength="120" required></label>
+        <label>人数<select name="player_count"><option value="4">四麻（4人）</option><option value="3">三麻（3人）</option></select></label>
         <label>対局形式<select name="format"><option>東風戦</option><option selected>半荘戦</option><option>その他</option></select></label>
       </div>
       <div class="table-scroll"><table>
@@ -40,13 +41,13 @@
     <section class="panel stack">
       <h2>基準心拍数と対局進行</h2>
       <form id="baseline-form" class="actions">
-        <label>取得時間（秒）<input name="duration" type="number" min="1" max="3600" value="60" required></label>
+        <label>取得時間（秒）<input name="duration" type="number" min="1" max="3600" value="10" required></label>
         <button id="baseline">基準心拍数を取得</button>
       </form>
       <progress id="progress" max="1" value="0" aria-label="基準心拍取得の進捗"></progress>
       <p id="baseline-status">対局設定を保存してください</p>
       <div class="table-scroll"><table>
-        <thead><tr><th>プレイヤー</th><th>実測秒</th><th>補填秒</th><th>平均 BPM</th></tr></thead>
+        <thead><tr><th>プレイヤー</th><th>サンプル秒数</th><th>実測秒</th><th>補填秒</th><th>平均 BPM</th></tr></thead>
         <tbody id="baseline-data"></tbody>
       </table></div>
       <form id="resume-form" class="actions hand-fields" hidden>

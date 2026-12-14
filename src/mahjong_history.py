@@ -128,7 +128,7 @@ CSV_COLUMNS = {
     "baseline": ("player_id", "elapsed_seconds", "sampled_at_ms", "source_sample_id", "bpm", "filled"),
     "players": ("id", "session_id", "slot", "device_id", "name", "initial_seat", "baseline_bpm"),
     "sessions": ("id", "name", "format", "status", "started_at_ms", "ended_at_ms", "display_mode",
-                 "window_seconds", "baseline_started_at_ms", "baseline_duration_seconds"),
+                 "window_seconds", "baseline_started_at_ms", "baseline_duration_seconds", "player_count"),
     "game_events": ("id", "session_id", "player_id", "occurred_at_ms", "kind", "round_info", "notes", "discard_player_id", "draw_states"),
     "display_modes": ("id", "session_id", "changed_at_ms", "mode"),
 }

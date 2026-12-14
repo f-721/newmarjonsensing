@@ -71,10 +71,10 @@ class MahjongTest(unittest.TestCase):
     def test_session_baseline_modes_events_history_and_csv(self):
         session = self.prepare()
         self.assertEqual(self.client.post("/api/admin/start").status_code, 409)
-        self.time += 15_000
+        self.time += 5000
         for device in store.WATCH_IDS[:-1]:
             self.send(device, 60)
-        self.time += 45_000
+        self.time += 5000
         self.assertEqual(self.client.post("/api/admin/start").status_code, 409)
         self.assertEqual(self.client.post("/api/admin/baseline", json={"duration_seconds": 2}).status_code, 200)
         self.time += 500
@@ -160,7 +160,7 @@ class MahjongTest(unittest.TestCase):
         self.time += 1000
         for device in store.WATCH_IDS:
             self.send(device, 62)
-        self.time += 59_000
+        self.time += 9000
         self.assertEqual(self.client.post("/api/admin/start").status_code, 200)
         start = self.time
         self.send("watch1", 70)
@@ -196,11 +196,11 @@ class MahjongTest(unittest.TestCase):
             self.send(device, 72)
         self.time += 20_000
         session = self.prepare()
-        self.time += 60_000
+        self.time += 10_000
         baseline = self.client.get("/api/admin/state").json["baseline"]
         self.assertTrue(baseline["complete"])
         self.assertEqual([(p["count"], p["filled"], p["bpm"]) for p in baseline["players"]],
-                         [(60, 60, 72)] * 4)
+                         [(10, 10, 72)] * 4)
         self.assertEqual(self.client.post("/api/admin/start").status_code, 200)
         self.send("watch1", 72)
         self.time += 1000
@@ -216,13 +216,64 @@ class MahjongTest(unittest.TestCase):
         raw = read_export("heart_rates")
         self.assertEqual([row["bpm"] for row in raw], ["72.0", "72.0"])
         baseline = read_export("baseline")
-        self.assertEqual(len(baseline), 240)
+        self.assertEqual(len(baseline), 40)
         self.assertEqual({row["filled"] for row in baseline}, {"1"})
         values = read_export("aligned_filled")
         self.assertEqual([row["player_1_source"] for row in values[:3]], ["measured", "measured", "filled"])
         self.assertEqual(values[40]["player_1"], "72.0")
         self.assertEqual(values[40]["player_4_source"], "filled")
         self.assertEqual(read_export("aligned")[40]["player_1"], "")
+
+    def test_baseline_averages_one_value_per_configured_second(self):
+        self.prepare()
+        self.assertEqual(self.client.get("/api/admin/state").json["session"]["baseline_duration_seconds"], 10)
+        self.assertEqual(self.client.post("/api/admin/baseline", json={"duration_seconds": 5}).status_code, 200)
+        self.time += 1200
+        for device in store.WATCH_IDS:
+            self.send(device, 70)
+        self.time += 800
+        counts = self.client.get("/api/admin/state").json["baseline"]["players"]
+        self.assertEqual([(p["count"], p["filled"]) for p in counts], [(2, 1)] * 4)
+        self.time += 1400
+        for device in store.WATCH_IDS:
+            self.send(device, 75)
+            self.send(device, 80)
+        self.time += 1600
+        result = self.client.get("/api/admin/state").json["baseline"]
+        self.assertEqual([(p["count"], p["filled"], p["bpm"]) for p in result["players"]],
+                         [(5, 3, 74)] * 4)
+        self.assertEqual(self.client.post("/api/admin/start").status_code, 200)
+
+    def test_live_graph_plots_each_second_and_keeps_a_pause_gap(self):
+        session = self.prepare()
+        for device in store.WATCH_IDS:
+            self.send(device, 72)
+        self.time += 10_000
+        self.assertEqual(self.client.post("/api/admin/start").status_code, 200)
+        start = self.time
+        self.send("watch1", 74)
+        self.time += 20_300
+        self.send("watch1", 76)
+        live = self.client.get("/api/live").json
+        self.assertEqual(live["graph_started_at_ms"], start)
+        expected = [[start, 74, False]]
+        expected.extend([start + second * 1000, 74, True] for second in range(1, 20))
+        expected.append([start + 20_000, 76, False])
+        self.assertEqual(live["players"][0]["points"], expected)
+        after_tsumo = self.client.post("/api/table/events", json={
+            "session_id": session, "kind": "ツモ", "player_id": live["players"][0]["id"],
+        })
+        self.assertEqual(after_tsumo.status_code, 201)
+        self.time += 6000
+        self.assertEqual(self.client.get("/api/live").json["players"][0]["points"], expected)
+        paused = self.client.get("/api/live").json["hand"]["paused_at_ms"]
+        resumed = self.client.post("/api/table/hand", json={"session_id": session, "paused_at_ms": paused})
+        self.assertEqual(resumed.status_code, 200)
+        self.time = start + 28_100
+        points = self.client.get("/api/live").json["players"][0]["points"]
+        self.assertEqual(points, [*expected, [start + 27_000, 76, True], [start + 28_000, 76, True]])
+        self.set_mode("hidden")
+        self.assertNotIn("points", self.client.get("/api/live").json["players"][0])
 
     def test_table_events_require_active_session_and_valid_ron_discarder(self):
         session = self.prepare()
@@ -233,7 +284,7 @@ class MahjongTest(unittest.TestCase):
         self.time += 1000
         for device in store.WATCH_IDS:
             self.send(device)
-        self.time += 59_000
+        self.time += 9000
         self.assertEqual(self.client.post("/api/admin/start").status_code, 200)
         public = self.client.get("/api/live").json
         self.assertEqual(public["session_id"], session)
@@ -270,7 +321,7 @@ class MahjongTest(unittest.TestCase):
                 self.time += 1000
                 for device in store.WATCH_IDS:
                     self.send(device)
-                self.time += 59_000
+                self.time += 9000
                 self.assertEqual(self.client.post("/api/admin/start").status_code, 200)
                 players = self.client.get("/api/admin/state").json["players"]
                 payload = {"session_id": session, "kind": kind}
@@ -323,7 +374,7 @@ class MahjongTest(unittest.TestCase):
         self.time += 1000
         for device in store.WATCH_IDS:
             self.send(device, 65)
-        self.time += 59_000
+        self.time += 9000
         self.assertEqual(self.client.post("/api/admin/start").status_code, 200)
         players = self.client.get("/api/admin/state").json["players"]
         self.send("watch1", 78)
@@ -389,6 +440,50 @@ class MahjongTest(unittest.TestCase):
         self.assertEqual(history["players"][0]["baseline_bpm"], 65)
         self.assertEqual([point[1] for point in history["players"][0]["points"]], [78, 82])
         self.assertEqual(history["events"][-1]["round_info"], "東4局 1本場")
+
+    def test_sanma_uses_three_watches_and_finishes_after_east_three(self):
+        session = self.prepare("東風戦")
+        payload = {"name": "三麻", "format": "東風戦", "player_count": 3, "players": self.players[:3]}
+        invalid = [player.copy() for player in payload["players"]]
+        invalid[2]["initial_seat"] = "北"
+        self.assertEqual(self.client.put("/api/admin/session", json={**payload, "players": invalid}).status_code, 400)
+        self.assertEqual(self.client.put("/api/admin/session", json=payload).json["id"], session)
+        self.assertIsNone(self.client.get("/api/admin/state").json["baseline"])
+        self.assertEqual(self.client.post("/api/admin/baseline", json={}).status_code, 200)
+        for device in store.WATCH_IDS[:3]:
+            self.send(device, 72)
+        self.time += 10_000
+        self.assertEqual(self.client.post("/api/admin/start").status_code, 200)
+        live = self.client.get("/api/live").json
+        self.assertEqual(live["player_count"], 3)
+        ids = [player["id"] for player in live["players"]]
+        self.assertEqual([player["current_wind"] for player in live["players"]], list("東南西"))
+        draw = {"session_id": session, "kind": "流局",
+                "draw_states": {str(player_id): "ノーテン" for player_id in ids}}
+        self.assertEqual(self.client.post("/api/table/events", json=draw).status_code, 201)
+
+        def advance(label, winds):
+            current = self.client.get("/api/live").json
+            self.assertEqual(current["hand"]["next_label"], label)
+            self.time += 1000
+            response = self.client.post("/api/table/hand", json={
+                "session_id": session, "paused_at_ms": current["hand"]["paused_at_ms"],
+            })
+            self.assertEqual(response.status_code, 200)
+            current = self.client.get("/api/live").json
+            self.assertEqual([player["current_wind"] for player in current["players"]], list(winds))
+
+        advance("東2局 1本場", "西東南")
+        response = self.client.post("/api/table/events", json={
+            "session_id": session, "kind": "ロン", "player_id": ids[0], "discard_player_id": ids[1],
+        })
+        self.assertEqual(response.status_code, 201)
+        advance("東3局", "南西東")
+        response = self.client.post("/api/table/events", json={
+            "session_id": session, "kind": "ツモ", "player_id": ids[0],
+        })
+        self.assertTrue(response.json["ended"])
+        self.assertEqual(len(self.client.get(f"/api/history/{session}").json["players"]), 3)
 
     def test_migrates_previous_database_once(self):
         old_path = self.path.with_name("old.sqlite3")

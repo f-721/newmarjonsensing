@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 WATCH_IDS = tuple(f"watch{number}" for number in range(1, 5))
 SEATS = ("東", "南", "西", "北")
-HAND_LIMITS = {"東風戦": 4, "半荘戦": 8, "その他": 1}
+HAND_CYCLES = {"東風戦": 1, "半荘戦": 2}
 FORMATS = ("東風戦", "半荘戦", "その他")
 MODES = ("hidden", "absolute", "difference", "graph", "all")
 TABLE_EVENTS = ("リーチ", "ツモ", "ロン", "流局")
@@ -15,6 +15,7 @@ DRAW_STATES = ("テンパイ", "ノーテン")
 EVENTS = ("局の開始", "局の終了", "リーチ", "ツモ", "ロン", "放銃", "流局", "ポン", "チー", "カン", "その他")
 WINDOWS = (30, 60, 120)
 STALE_MS = 15_000
+DEFAULT_BASELINE_SECONDS = 10
 BASELINE_SEED_MAX_AGE_MS = 300_000
 
 
@@ -67,13 +68,14 @@ def initialize(db):
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             format TEXT NOT NULL,
+            player_count INTEGER NOT NULL DEFAULT 4 CHECK(player_count IN (3, 4)),
             status TEXT NOT NULL CHECK(status IN ('draft', 'running', 'ended')),
             started_at_ms INTEGER,
             ended_at_ms INTEGER,
             display_mode TEXT NOT NULL,
             window_seconds INTEGER NOT NULL DEFAULT 60,
             baseline_started_at_ms INTEGER,
-            baseline_duration_seconds INTEGER NOT NULL DEFAULT 60,
+            baseline_duration_seconds INTEGER NOT NULL DEFAULT 10,
             hand_number INTEGER NOT NULL DEFAULT 1,
             honba INTEGER NOT NULL DEFAULT 0,
             hand_complete INTEGER NOT NULL DEFAULT 0,
@@ -150,8 +152,13 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY);
     """)
     with transaction(db, write=True):
+        if db.execute("INSERT OR IGNORE INTO migrations VALUES ('baseline_default_10')").rowcount:
+            db.execute("""
+                UPDATE sessions SET baseline_duration_seconds = ?
+                WHERE status = 'draft' AND baseline_started_at_ms IS NULL AND baseline_duration_seconds = 60
+            """, (DEFAULT_BASELINE_SECONDS,))
         session_columns = {row["name"] for row in db.execute("PRAGMA table_info(sessions)")}
-        for name, default in (("hand_number", 1), ("honba", 0), ("hand_complete", 0), ("fill_cursor", 0)):
+        for name, default in (("player_count", 4), ("hand_number", 1), ("honba", 0), ("hand_complete", 0), ("fill_cursor", 0)):
             if name not in session_columns:
                 db.execute(f"ALTER TABLE sessions ADD COLUMN {name} INTEGER NOT NULL DEFAULT {default}")
         for name in ("hand_started_at_ms", "paused_at_ms", "next_hand_number", "next_honba"):
@@ -196,9 +203,9 @@ def open_session(db):
     return db.execute("SELECT * FROM sessions WHERE status != 'ended'").fetchone()
 
 
-def hand_label(hand, honba):
-    wind = "東" if hand <= 4 else "南"
-    number = (hand - 1) % 4 + 1
+def hand_label(hand, honba, player_count=4):
+    wind = "東" if hand <= player_count else "南"
+    number = (hand - 1) % player_count + 1
     return f"{wind}{number}局" + (f" {honba}本場" if honba else "")
 
 
@@ -207,8 +214,8 @@ def current_hand(session):
     honba = session["honba"]
     return {
         "number": hand, "honba": honba, "complete": bool(session["hand_complete"]),
-        "label": hand_label(hand, honba),
-        "next_label": hand_label(session["next_hand_number"], session["next_honba"])
+        "label": hand_label(hand, honba, session["player_count"]),
+        "next_label": hand_label(session["next_hand_number"], session["next_honba"], session["player_count"])
         if session["next_hand_number"] is not None else None,
         "started_at_ms": session["hand_started_at_ms"] or session["started_at_ms"],
         "paused_at_ms": session["paused_at_ms"],
@@ -291,20 +298,22 @@ def save_filled_seconds(db, session, now):
     db.execute("UPDATE sessions SET fill_cursor = ? WHERE id = ?", (stop, session["id"]))
 
 
-def current_wind(initial_seat, hand_number):
-    return SEATS[(SEATS.index(initial_seat) - (hand_number - 1)) % len(SEATS)]
+def current_wind(initial_seat, hand_number, player_count=4):
+    return SEATS[(SEATS.index(initial_seat) - (hand_number - 1)) % player_count]
 
 
 def pause_session(db, session, now, kind, winner_id, draw_states=None):
     save_filled_seconds(db, session, now)
     number = session["hand_number"]
     dealer = next(player for player in players_for(db, session["id"])
-                  if current_wind(player["initial_seat"], number) == "東")
+                  if current_wind(player["initial_seat"], number, session["player_count"]) == "東")
     draw = kind == "流局"
     repeats = draw_states[str(dealer["id"])] == "テンパイ" if draw else winner_id == dealer["id"]
     next_number = number if repeats else number + 1
     next_honba = session["honba"] + 1 if draw or repeats else 0
-    ended = next_number > HAND_LIMITS[session["format"]]
+    cycles = HAND_CYCLES.get(session["format"])
+    limit = cycles * session["player_count"] if cycles else 1
+    ended = next_number > limit
     db.execute("""
         UPDATE sessions SET hand_complete = 1, paused_at_ms = ?,
             next_hand_number = ?, next_honba = ? WHERE id = ?
@@ -352,6 +361,8 @@ def baseline_seconds(db, device, start, stop):
         ORDER BY received_at_ms, id
     """, (device, start, start + stop * 1000))
     by_second = {(row["received_at_ms"] - start) // 1000: row for row in samples}
+    if previous is None:
+        previous = next(iter(by_second.values()), None)
     for second in range(stop):
         real = by_second.get(second)
         if real is not None:
@@ -367,13 +378,13 @@ def baseline_result(db, session, players, now, capture=False):
     duration = session["baseline_duration_seconds"]
     elapsed = max(0, min(now - start, duration * 1000))
     complete = elapsed == duration * 1000
-    result = {"progress": elapsed / (duration * 1000), "complete": complete, "players": []}
+    result = {"progress": elapsed / (duration * 1000), "complete": complete, "duration": duration, "players": []}
     for player in players:
         if session["status"] == "draft":
             seconds = list(baseline_seconds(db, player["device_id"], start, elapsed // 1000))
             count = len(seconds)
             filled = sum(row[4] for row in seconds)
-            bpm = math.fsum(row[3] for row in seconds) / count if complete and count else None
+            bpm = math.fsum(row[3] for row in seconds) / duration if complete and count == duration else None
         else:
             counts = db.execute("""
                 SELECT COUNT(*) AS count, COALESCE(SUM(filled), 0) AS filled

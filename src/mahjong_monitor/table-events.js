@@ -122,6 +122,10 @@ function tableDraw(cards) {
     result.hidden = !text;
   }
 
+  function hasDrawChoices() {
+    return state?.players.length > 0 && state.players.every((player) => selects[player.slot - 1].value);
+  }
+
   function sync() {
     const active = canRecord(state);
     const betweenHands = Boolean(state?.session_id && state.hand?.complete);
@@ -133,10 +137,10 @@ function tableDraw(cards) {
     setHidden(start, drawing);
     setHidden(confirm, !drawing);
     setHidden(cancel, !drawing);
-    confirm.disabled = busy || selects.some((select) => !select.value);
+    confirm.disabled = busy || !hasDrawChoices();
     cancel.disabled = busy;
     for (const [index, choice] of choices.entries()) {
-      setHidden(choice, !active || !drawing);
+      setHidden(choice, !active || !drawing || index >= state.players.length);
       selects[index].disabled = busy;
     }
   }
@@ -149,7 +153,7 @@ function tableDraw(cards) {
   start.addEventListener("click", () => {
     drawing = true;
     for (const select of selects) select.value = "";
-    status("4人それぞれの状態を選択");
+    status(`${state.players.length}人それぞれの状態を選択`);
     refreshCards();
   });
   cancel.addEventListener("click", () => {
@@ -185,7 +189,7 @@ function tableDraw(cards) {
   });
 
   confirm.addEventListener("click", async () => {
-    if (!drawing || busy || !state?.session_id || selects.some((select) => !select.value)) return;
+    if (!drawing || busy || !state?.session_id || !hasDrawChoices()) return;
     const session = state.session_id;
     const hand = state.hand;
     const drawStates = Object.fromEntries(state.players.map((player) => [

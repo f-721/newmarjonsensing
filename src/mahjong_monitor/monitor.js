@@ -47,7 +47,8 @@ function updateSeries(current, next) {
   if (drop >= 0) {
     while (drop + common < current.length && common < next.length
            && current[drop + common].x === next[common].x
-           && current[drop + common].y === next[common].y) {
+           && current[drop + common].y === next[common].y
+           && current[drop + common].filled === next[common].filled) {
       common++;
     }
   }
@@ -63,7 +64,7 @@ function updateSeries(current, next) {
   return true;
 }
 
-function showCard(cardInfo, player, slot, mode, start, now, low, high, stale) {
+function showCard(cardInfo, player, slot, mode, start, now, low, high) {
   const { card, chartBox, title, seat, dealerBadge, badge, metrics } = cardInfo;
   setDataFlag(card, "seat", player?.initial_seat || initialSeats[slot - 1]);
   setText(title, player?.name || `プレイヤー${slot}`);
@@ -97,11 +98,16 @@ function showCard(cardInfo, player, slot, mode, start, now, low, high, stale) {
   }
 
   const points = (player?.points || []).filter(([x]) => x >= start);
-  const next = dataSet(points, colors[slot - 1], player?.name || "", stale);
+  const next = dataSet(points, colors[slot - 1], player?.name || "", 1500);
   const previousRange = cardInfo.range;
   if (!cardInfo.chart) {
     cardInfo.chart = graph(chartBox.querySelector("canvas"), false, true);
     if (tableLayout) cardInfo.chart.options.events = [];
+    next.stepped = "after";
+    next.segment = { borderDash: ({ p0DataIndex, p1DataIndex }) => {
+      const points = cardInfo.chart.data.datasets[0].data;
+      return points[p0DataIndex]?.filled || points[p1DataIndex]?.filled ? [4, 3] : [];
+    } };
     next.pointRadius = ({ dataIndex, dataset }) => dataIndex === dataset.data.length - 1 ? 3 : 0;
     cardInfo.chart.data.datasets = [next];
   }
@@ -122,9 +128,9 @@ function showCard(cardInfo, player, slot, mode, start, now, low, high, stale) {
 }
 
 function render(state) {
-  const { mode, graph_time_ms: now, stale_after_ms: stale, players, watches } = state;
+  const { mode, graph_time_ms: now, graph_started_at_ms: started, players, watches } = state;
   const seconds = Number($("#window").value) || state.window_seconds;
-  const start = now - seconds * 1000;
+  const start = Math.max(now - seconds * 1000, Math.min(started ?? now, now - 5000));
   let low = 60;
   let high = 100;
   for (const player of players) {
@@ -136,12 +142,20 @@ function render(state) {
     }
   }
   const drawing = draw?.update(state);
-  const connecting = watches.filter((watch) => watch.connected).length;
-  setText($("#connection"), `${state.session_name || "対局開始待ち"}${state.hand ? ` · ${state.hand.label}${state.hand.complete ? "（一時停止）" : ""}` : ""} · ${connecting}/4 台受信中`);
+  const count = state.player_count || cards.length;
+  setDataFlag($("#cards"), "playerCount", String(count));
+  const connecting = (players.length ? players : watches).filter((watch) => watch.connected).length;
+  setText($("#connection"), `${state.session_name || "対局開始待ち"}${state.hand ? ` · ${state.hand.label}${state.hand.complete ? "（一時停止）" : ""}` : ""} · ${connecting}/${count} 台受信中`);
   setHidden($("#window-control"), !["all", "graph"].includes(mode));
   for (let index = 0; index < cards.length; index++) {
+    setHidden(cards[index].card, index >= count);
+    if (index >= count) {
+      showCard(cards[index], null, index + 1, "hidden");
+      cards[index].events?.update(null);
+      continue;
+    }
     const player = players.find((item) => item.slot === index + 1) || watches[index];
-    showCard(cards[index], player, index + 1, mode, start, now, low, high, stale);
+    showCard(cards[index], player, index + 1, mode, start, now, low, high);
     cards[index].events?.update(draw?.canRecord(state) ? state.session_id : null, player, players, drawing, state.hand);
   }
 }

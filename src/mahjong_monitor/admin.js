@@ -20,6 +20,7 @@ function row(table, cells) {
     if (value instanceof Node) cell.append(value);
     else cell.textContent = value;
   }
+  return tr;
 }
 
 for (let index = 0; index < 4; index++) {
@@ -36,8 +37,8 @@ for (let index = 0; index < 4; index++) {
   options(seat, seats.map((wind) => [wind, wind]));
   device.value = watches[index];
   seat.value = seats[index];
-  row($("#player-inputs"), [index + 1, name, device, seat]);
-  playerInputs.push({ name, device, seat });
+  const entry = row($("#player-inputs"), [index + 1, name, device, seat]);
+  playerInputs.push({ name, device, seat, entry });
 }
 options(displayForm.elements.mode, Object.entries(modeNames).map(([key, label]) => [key, `${label}モード`]));
 options(eventForm.elements.kind, ["局の開始", "局の終了", "リーチ", "ツモ", "ロン", "放銃", "流局",
@@ -48,10 +49,26 @@ function message(text, error = false) {
   $("#message").dataset.error = String(error);
 }
 
+function activeInputs() {
+  return playerInputs.slice(0, Number(sessionForm.elements.player_count.value));
+}
+
+function updatePlayerInputs() {
+  const count = activeInputs().length;
+  for (const [index, input] of playerInputs.entries()) {
+    input.entry.hidden = index >= count;
+    if (index < count) {
+      const winds = seats.slice(0, count);
+      const value = winds.includes(input.seat.value) ? input.seat.value : winds[index];
+      setOptions(input.seat, winds.map((wind) => [wind, wind]), value);
+    }
+  }
+}
+
 function checkAssignments() {
   const messages = [];
   for (const [field, label] of [["device", "Watch番号"], ["seat", "初期席"]]) {
-    const controls = playerInputs.map((input) => input[field]);
+    const controls = activeInputs().map((input) => input[field]);
     const selected = controls.map((control) => control.value);
     const duplicates = new Set(selected.filter((value, index) => selected.indexOf(value) !== index));
     for (const control of controls) {
@@ -92,6 +109,8 @@ function render(next) {
     if (session) {
       sessionForm.elements.session_name.value = session.name;
       sessionForm.elements.format.value = session.format;
+      sessionForm.elements.player_count.value = session.player_count;
+      updatePlayerInputs();
       baselineForm.elements.duration.value = session.baseline_duration_seconds;
       displayForm.elements.mode.value = session.display_mode;
       displayForm.elements.window_seconds.value = session.window_seconds;
@@ -105,19 +124,20 @@ function render(next) {
   }
 
   for (const control of sessionForm.querySelectorAll("input:not(#consent), select")) {
-    control.disabled = running;
+    control.disabled = running || Boolean(control.closest("tr")?.hidden);
   }
-  const ready = baseline?.complete && baseline.players.every((player) => player.count > 0);
+  const ready = baseline?.complete && baseline.players.every((player) => player.count === baseline.duration);
   const progress = baseline?.progress || 0;
   $("#progress").value = progress;
   $("#baseline-status").textContent = baseline
-    ? (baseline.complete ? (ready ? "4人の基準心拍数を取得済み" : "未受信のプレイヤーがいます。再取得してください")
+    ? (baseline.complete ? (ready ? `${players.length}人の基準心拍数を取得済み` : "未受信のプレイヤーがいます。再取得してください")
       : `取得中 · ${Math.floor(progress * 100)}%`)
     : session ? "安静状態で基準心拍数を取得してください" : "対局設定を保存してください";
   $("#baseline-data").replaceChildren();
   for (const player of players) {
     const result = baseline?.players.find((sample) => sample.id === player.id);
-    row($("#baseline-data"), [player.name, result ? result.count - result.filled : "—", result?.filled ?? "—", fmt(player.baseline_bpm)]);
+    row($("#baseline-data"), [player.name, result ? `${result.count} / ${baseline.duration}` : "—",
+      result ? result.count - result.filled : "—", result?.filled ?? "—", fmt(player.baseline_bpm)]);
   }
   $("#baseline").textContent = baseline ? "基準心拍数を再取得" : "基準心拍数を取得";
   checkAssignments();
@@ -153,6 +173,11 @@ async function action(task, success) {
 }
 
 $("#consent").addEventListener("change", () => { if (state) render(state); });
+sessionForm.elements.player_count.addEventListener("change", () => {
+  updatePlayerInputs();
+  if (state) render(state);
+  else checkAssignments();
+});
 for (const { device, seat } of playerInputs) {
   device.addEventListener("change", checkAssignments);
   seat.addEventListener("change", checkAssignments);
@@ -163,7 +188,8 @@ sessionForm.addEventListener("submit", (event) => {
   action(() => api("/api/admin/session", "PUT", {
     name: sessionForm.elements.session_name.value,
     format: sessionForm.elements.format.value,
-    players: playerInputs.map(({ name, device, seat }) => ({
+    player_count: Number(sessionForm.elements.player_count.value),
+    players: activeInputs().map(({ name, device, seat }) => ({
       name: name.value, device_id: device.value, initial_seat: seat.value,
     })),
   }), "対局設定を保存しました");

@@ -137,17 +137,19 @@ def create_app(database_path=None):
             players = []
             if session:
                 for player in store.players_for(db, session["id"]):
-                    public = live_player(db, player, by_device[player["device_id"]], mode, chart_time)
+                    public = live_player(db, session, player, by_device[player["device_id"]], mode, chart_time)
                     if running:
-                        public["current_wind"] = store.current_wind(player["initial_seat"], session["hand_number"])
+                        public["current_wind"] = store.current_wind(player["initial_seat"], session["hand_number"], session["player_count"])
                     players.append(public)
             return jsonify(
                 watches=devices, players=players, mode=mode,
+                player_count=session["player_count"] if session else len(WATCH_IDS),
                 session_name=session["name"] if running else None,
                 session_id=session["id"] if running else None,
                 hand=store.current_hand(session) if running else None,
                 window_seconds=session["window_seconds"] if session else 60,
                 server_time_ms=now, graph_time_ms=chart_time, stale_after_ms=store.STALE_MS,
+                graph_started_at_ms=session["started_at_ms"] if running else None,
             )
 
     @app.post("/api/table/events")
@@ -181,7 +183,7 @@ def create_app(database_path=None):
                 if (not isinstance(draw_states, dict)
                         or draw_states.keys() != {str(item) for item in player_ids}
                         or any(value not in store.DRAW_STATES for value in draw_states.values())):
-                    return jsonify(error="4人全員のテンパイ・ノーテンを選んでください"), 400
+                    return jsonify(error="参加者全員のテンパイ・ノーテンを選んでください"), 400
             else:
                 if type(player_id) is not int or player_id not in player_ids:
                     return jsonify(error="プレイヤーが現在の対局に参加していません"), 400
@@ -232,14 +234,14 @@ def create_app(database_path=None):
             db.execute("""
                 INSERT INTO game_events (session_id, occurred_at_ms, kind, round_info, notes)
                 VALUES (?, ?, '局の開始', ?, '')
-            """, (session["id"], now, store.hand_label(number, honba)))
+            """, (session["id"], now, store.hand_label(number, honba, session["player_count"])))
         return jsonify(ok=True)
 
     app.register_blueprint(admin)
     return app
 
 
-def live_player(db, player, device, mode, now):
+def live_player(db, session, player, device, mode, now):
     public = {**device, **{key: player[key] for key in ("id", "slot", "name", "initial_seat")}}
     if mode == "hidden":
         return public
@@ -256,8 +258,7 @@ def live_player(db, player, device, mode, now):
     if mode in ("all", "difference"):
         public["difference"] = bpm - baseline if bpm is not None and baseline is not None else None
     if mode in ("all", "graph"):
-        public["points"] = [[row["received_at_ms"], row["bpm"]] for row in rows
-                            if row["received_at_ms"] >= now - 120_000]
+        public["points"] = live_graph_points(db, session, player, rows, now)
     if mode == "all":
         public["baseline_bpm"] = baseline
         public["change_10s"] = None
@@ -274,6 +275,40 @@ def live_player(db, player, device, mode, now):
                     break
                 previous_time = timestamp
     return public
+
+
+def live_graph_points(db, session, player, rows, now):
+    start = session["started_at_ms"]
+    last = (now - start) // 1000
+    first = max(0, last - 120)
+    fills = db.execute("""
+        SELECT elapsed_seconds, bpm FROM heart_rate_fills
+        WHERE session_id = ? AND player_id = ? AND elapsed_seconds BETWEEN ? AND ?
+    """, (session["id"], player["id"], first, last))
+    seconds = {row["elapsed_seconds"]: (row["bpm"], True) for row in fills}
+    for row in rows:
+        second = (row["received_at_ms"] - start) // 1000
+        if first <= second <= last:
+            seconds[second] = (row["bpm"], False)
+
+    if not session["hand_complete"]:
+        # Preview seconds the one-second storage worker has not closed yet.
+        hand_start = session["hand_started_at_ms"] or start
+        tail = max(first, session["fill_cursor"], (hand_start - start + 999) // 1000)
+        if tail <= last:
+            previous = db.execute("""
+                SELECT bpm FROM heart_rates
+                WHERE session_id = ? AND player_id = ? AND received_at_ms < ?
+                ORDER BY received_at_ms DESC, id DESC LIMIT 1
+            """, (session["id"], player["id"], start + tail * 1000)).fetchone()
+            bpm = previous["bpm"] if previous else player["baseline_bpm"]
+            for second in range(tail, last + 1):
+                if second in seconds:
+                    bpm = seconds[second][0]
+                elif bpm is not None:
+                    seconds[second] = (bpm, True)
+
+    return [[start + second * 1000, *seconds[second]] for second in sorted(seconds)]
 
 
 def fill_each_second(app):

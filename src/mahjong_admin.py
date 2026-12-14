@@ -65,9 +65,9 @@ def state():
         )
 
 
-def validate_players(raw):
-    if not isinstance(raw, list) or len(raw) != 4:
-        abort(400, "4人分の設定が必要です")
+def validate_players(raw, count):
+    if not isinstance(raw, list) or len(raw) != count:
+        abort(400, f"{count}人分の設定が必要です")
     players = []
     for player in raw:
         if not isinstance(player, dict):
@@ -75,10 +75,10 @@ def validate_players(raw):
         name = string(player.get("name"), 60)
         device = player.get("device_id")
         seat = player.get("initial_seat")
-        if device not in store.WATCH_IDS or seat not in store.SEATS:
+        if device not in store.WATCH_IDS or seat not in store.SEATS[:count]:
             abort(400, "デバイスIDまたは初期座席が無効です")
         players.append((device, name, seat))
-    if len({p[0] for p in players}) != 4 or len({p[2] for p in players}) != 4:
+    if len({p[0] for p in players}) != count or len({p[2] for p in players}) != count:
         abort(400, "デバイスIDと初期座席はそれぞれ重複できません")
     return players
 
@@ -88,7 +88,10 @@ def save_session():
     data = body()
     name = string(data.get("name"), 120)
     format_name = data.get("format")
-    players = validate_players(data.get("players"))
+    count = data.get("player_count", 4)
+    if type(count) is not int or count not in (3, 4):
+        abort(400, "三麻または四麻を選んでください")
+    players = validate_players(data.get("players"), count)
     if format_name not in store.FORMATS:
         abort(400, "対局形式が無効です")
     connection = db()
@@ -99,28 +102,34 @@ def save_session():
         if session:
             session_id = session["id"]
             previous = store.players_for(connection, session_id)
-            assignments_changed = any(
-                previous[index]["device_id"] != player[0] for index, player in enumerate(players)
+            changed_count = session["player_count"] != count
+            assignments_changed = changed_count or any(
+                old["device_id"] != player[0] for old, player in zip(previous, players)
             )
-            connection.execute("UPDATE sessions SET name = ?, format = ? WHERE id = ?",
-                               (name, format_name, session_id))
-            # Temporarily release uniqueness constraints while swapping seats or devices.
-            connection.execute("""
-                UPDATE players SET device_id = 'temp' || id, initial_seat = 'temp' || id
-                WHERE session_id = ?
-            """, (session_id,))
-            connection.executemany("""
-                UPDATE players SET device_id = ?, name = ?, initial_seat = ?, baseline_bpm = ?
-                WHERE id = ?
-            """, [(*player, None if assignments_changed else old["baseline_bpm"], old["id"])
-                  for player, old in zip(players, previous)])
+            connection.execute("UPDATE sessions SET name = ?, format = ?, player_count = ? WHERE id = ?",
+                               (name, format_name, count, session_id))
             if assignments_changed:
                 connection.execute("UPDATE sessions SET baseline_started_at_ms = NULL WHERE id = ?",
                                    (session_id,))
+            if changed_count:
+                connection.execute("DELETE FROM players WHERE session_id = ?", (session_id,))
+            else:
+                # Temporarily release uniqueness constraints while swapping seats or devices.
+                connection.execute("""
+                    UPDATE players SET device_id = 'temp' || id, initial_seat = 'temp' || id
+                    WHERE session_id = ?
+                """, (session_id,))
+                connection.executemany("""
+                    UPDATE players SET device_id = ?, name = ?, initial_seat = ?, baseline_bpm = ?
+                    WHERE id = ?
+                """, [(*player, None if assignments_changed else old["baseline_bpm"], old["id"])
+                      for player, old in zip(players, previous)])
         else:
             session_id = connection.execute("""
-                INSERT INTO sessions (name, format, status, display_mode) VALUES (?, ?, 'draft', 'all')
-            """, (name, format_name)).lastrowid
+                INSERT INTO sessions (name, format, status, display_mode, baseline_duration_seconds, player_count)
+                VALUES (?, ?, 'draft', 'all', ?, ?)
+            """, (name, format_name, store.DEFAULT_BASELINE_SECONDS, count)).lastrowid
+        if not session or changed_count:
             connection.executemany("""
                 INSERT INTO players (session_id, slot, device_id, name, initial_seat)
                 VALUES (?, ?, ?, ?, ?)
@@ -137,7 +146,7 @@ def require_session(connection, status=None):
 
 @admin.post("/api/admin/baseline")
 def baseline():
-    duration = body().get("duration_seconds", 60)
+    duration = body().get("duration_seconds", store.DEFAULT_BASELINE_SECONDS)
     if type(duration) is not int or not 1 <= duration <= 3600:
         abort(400, "取得時間は1〜3600秒で指定してください")
     connection = db()
@@ -158,10 +167,10 @@ def start():
         players = store.players_for(connection, session["id"])
         now = store.now_ms()
         result = store.baseline_result(connection, session, players, now, capture=True)
-        if not result or not result["complete"] or len(players) != 4 or any(
+        if not result or not result["complete"] or len(players) != session["player_count"] or any(
             p["bpm"] is None for p in result["players"]
         ):
-            abort(409, "4人全員の基準心拍数の取得が必要です")
+            abort(409, "全員の基準心拍数の取得が必要です")
         store.persist_baselines(connection, result)
         connection.execute("""
             UPDATE sessions SET started_at_ms = ?, hand_started_at_ms = ?, status = 'running' WHERE id = ?

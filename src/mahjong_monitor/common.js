@@ -67,11 +67,11 @@ function setOptions(select, pairs, value = select.value) {
 function dataSet(points, color, label, stale = 15000) {
   const data = [];
   let previous;
-  for (const [x, y] of points) {
+  for (const [x, y, filled] of points) {
     if (previous !== undefined && x - previous >= stale) {
       data.push({ x: previous + 1, y: null });
     }
-    data.push({ x, y });
+    data.push(filled ? { x, y, filled } : { x, y });
     previous = x;
   }
   return { label, data, borderColor: color, backgroundColor: color, pointRadius: 0,

@@ -64,7 +64,7 @@ function render(result) {
     link.href = `/api/history/${session.id}/csv/${kind}`;
     return link;
   }));
-  options($("#series"), [["", "4人を重ねて表示"], ...players.map((player) => [player.id, player.name])]);
+  options($("#series"), [["", `${players.length}人を重ねて表示`], ...players.map((player) => [player.id, player.name])]);
   lower.max = upper.max = Math.max(1, duration);
   $("#details").hidden = false;
   setRange(0, duration);

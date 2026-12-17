@@ -120,7 +120,8 @@ def create_app(database_path=None):
             return jsonify(status="error", message="device_id または heartbeat が無効です"), 400
 
         acquired = store.watch_time(payload.get("timestamp", data.get("timestamp")))
-        store.append_heart(get_db(), device_id, bpm, acquired, received)
+        if not store.append_heart(get_db(), device_id, bpm, acquired, received):
+            return jsonify(status="error", message="管理画面でこのWatchの受信を停止しています"), 403
         return jsonify(status="ok")
 
     @app.get("/api/live")
@@ -251,6 +252,8 @@ def live_player(db, session, player, device, mode, now):
         ORDER BY received_at_ms, id
     """, (player["session_id"], player["id"], now - 135_000)).fetchall()
     latest = rows[-1] if rows and now - rows[-1]["received_at_ms"] < store.STALE_MS else None
+    if device["blocked"]:
+        latest = None
     bpm = latest["bpm"] if latest else None
     baseline = player["baseline_bpm"]
     if mode in ("all", "absolute"):

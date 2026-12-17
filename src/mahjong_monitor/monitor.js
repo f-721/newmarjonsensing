@@ -76,7 +76,7 @@ function showCard(cardInfo, player, slot, mode, start, now, low, high) {
     setDataFlag(card, "dealer", String(dealer));
   }
   setDataFlag(badge, "connected", String(Boolean(player?.connected)));
-  setText(badge, player?.connected ? "受信中" : player?.received_at_ms ? "受信途絶" : "受信待ち");
+  setText(badge, player?.blocked ? "切断中" : player?.connected ? "受信中" : player?.received_at_ms ? "受信途絶" : "受信待ち");
   for (const { node, field, valueNode } of metrics) {
     const hidden = !player || !(field in player);
     setHidden(node, hidden);

@@ -485,6 +485,31 @@ class MahjongTest(unittest.TestCase):
         self.assertTrue(response.json["ended"])
         self.assertEqual(len(self.client.get(f"/api/history/{session}").json["players"]), 3)
 
+    def test_individual_watch_disconnect_requires_confirmation_and_persists(self):
+        self.send("watch1", 70)
+        endpoint = "/api/admin/watches/watch1/reception"
+        self.time += 1000
+        self.assertEqual(self.client.put(endpoint, json={"blocked": True}).status_code, 400)
+        self.assertEqual(self.client.put(endpoint, json={"blocked": True, "confirmed": True},
+                                        environ_overrides={"REMOTE_ADDR": "192.168.0.8"}).status_code, 403)
+        self.assertEqual(self.client.put(endpoint, json={"blocked": True, "confirmed": True}).status_code, 200)
+        rebuilt = mahjong.create_app(self.path).test_client()
+        payload = {"device_id": "watch1", "data": {"heartbeat": 91}}
+        self.assertEqual(rebuilt.post("/heart", json=payload).status_code, 403)
+        self.send("watch2", 71)
+        watches = rebuilt.get("/api/live").json["watches"]
+        self.assertTrue(watches[0]["blocked"])
+        self.assertFalse(watches[0]["connected"])
+        self.assertTrue(watches[1]["connected"])
+        self.assertEqual(rebuilt.put(endpoint, json={"blocked": False}).status_code, 200)
+        self.assertFalse(rebuilt.get("/api/live").json["watches"][0]["connected"])
+        self.send("watch1", 72)
+        self.assertTrue(rebuilt.get("/api/live").json["watches"][0]["connected"])
+        with closing(store.connect(self.path)) as db:
+            self.assertEqual([row["bpm"] for row in db.execute(
+                "SELECT bpm FROM heart_rates WHERE device_id = 'watch1' ORDER BY id"
+            )], [70, 72])
+
     def test_migrates_previous_database_once(self):
         old_path = self.path.with_name("old.sqlite3")
         with sqlite3.connect(old_path) as db:

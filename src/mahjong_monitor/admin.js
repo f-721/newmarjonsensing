@@ -100,8 +100,13 @@ function render(next) {
   $("#start").hidden = paused;
   $("#devices").replaceChildren();
   for (const device of devices) {
-    row($("#devices"), [device.device_id, device.connected ? "受信中" : device.received_at_ms ? "受信途絶" : "受信待ち",
-      dateTime(device.received_at_ms), fmt(device.bpm)]);
+    const button = element("button", device.blocked ? "再接続" : "切断", device.blocked ? "" : "danger");
+    button.type = "button";
+    button.disabled = busy;
+    button.setAttribute("aria-label", `${device.device_id}を${button.textContent}`);
+    button.addEventListener("click", () => changeWatchReception(device));
+    const status = device.blocked ? "切断中" : device.connected ? "受信中" : device.received_at_ms ? "受信途絶" : "受信待ち";
+    row($("#devices"), [device.device_id, status, dateTime(device.received_at_ms), fmt(device.bpm), button]);
   }
 
   if (hydratedSession !== (session?.id ?? null)) {
@@ -170,6 +175,14 @@ async function action(task, success) {
     busy = false;
     if (state) render(state);
   }
+}
+
+function changeWatchReception(device) {
+  const blocked = !device.blocked;
+  if (blocked && !confirm(`${device.device_id}の受信を停止しますか？`)) return;
+  action(() => api(`/api/admin/watches/${device.device_id}/reception`, "PUT", {
+    blocked, confirmed: blocked,
+  }), blocked ? `${device.device_id}を切断しました` : `${device.device_id}の受信を再開しました`);
 }
 
 $("#consent").addEventListener("change", () => { if (state) render(state); });

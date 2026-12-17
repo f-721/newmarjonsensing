@@ -149,6 +149,11 @@ def initialize(db):
             client_ip TEXT PRIMARY KEY,
             device_id TEXT NOT NULL UNIQUE
         );
+        CREATE TABLE IF NOT EXISTS watch_reception (
+            device_id TEXT PRIMARY KEY,
+            blocked INTEGER NOT NULL CHECK(blocked IN (0, 1)),
+            changed_at_ms INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY);
     """)
     with transaction(db, write=True):
@@ -228,8 +233,22 @@ def players_for(db, session_id):
     )]
 
 
+def set_watch_reception(db, device_id, blocked, now):
+    db.execute("""
+        INSERT INTO watch_reception (device_id, blocked, changed_at_ms) VALUES (?, ?, ?)
+        ON CONFLICT (device_id) DO UPDATE SET blocked = excluded.blocked,
+            changed_at_ms = excluded.changed_at_ms
+        WHERE watch_reception.blocked != excluded.blocked
+    """, (device_id, blocked, now))
+
+
 def append_heart(db, device_id, bpm, acquired_ms, received_ms):
     with transaction(db, write=True):
+        reception = db.execute(
+            "SELECT blocked, changed_at_ms FROM watch_reception WHERE device_id = ?", (device_id,)
+        ).fetchone()
+        if reception and (reception["blocked"] or received_ms < reception["changed_at_ms"]):
+            return False
         session = open_session(db)
         player = None
         if (session and session["status"] == "running" and not session["hand_complete"]
@@ -249,6 +268,7 @@ def append_heart(db, device_id, bpm, acquired_ms, received_ms):
                 DELETE FROM heart_rate_fills
                 WHERE session_id = ? AND player_id = ? AND elapsed_seconds = ?
             """, (session["id"], player["id"], (received_ms - session["started_at_ms"]) // 1000))
+        return True
 
 
 def save_filled_seconds(db, session, now):
@@ -332,7 +352,10 @@ def end_session(db, session, now):
 
 def device_status(db, now, include_bpm=False):
     result = []
+    controls = {row["device_id"]: row for row in db.execute("SELECT * FROM watch_reception")}
     for device_id in WATCH_IDS:
+        control = controls.get(device_id)
+        blocked = bool(control and control["blocked"])
         latest = db.execute("""
             SELECT bpm, received_at_ms FROM heart_rates WHERE device_id = ?
             ORDER BY received_at_ms DESC, id DESC LIMIT 1
@@ -341,7 +364,9 @@ def device_status(db, now, include_bpm=False):
         device = {
             "device_id": device_id,
             "received_at_ms": received,
-            "connected": received is not None and now - received < STALE_MS,
+            "blocked": blocked,
+            "connected": not blocked and received is not None and now - received < STALE_MS
+            and (control is None or received >= control["changed_at_ms"]),
         }
         if include_bpm:
             device["bpm"] = latest["bpm"] if device["connected"] else None

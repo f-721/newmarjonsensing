@@ -65,6 +65,20 @@ def state():
         )
 
 
+@admin.put("/api/admin/watches/<device_id>/reception")
+def watch_reception(device_id):
+    if device_id not in store.WATCH_IDS:
+        abort(404, "Watchが見つかりません")
+    data = body()
+    blocked = data.get("blocked")
+    if type(blocked) is not bool or (blocked and data.get("confirmed") is not True):
+        abort(400, "切断の確認が必要です")
+    connection = db()
+    with store.transaction(connection, write=True):
+        store.set_watch_reception(connection, device_id, blocked, store.now_ms())
+    return jsonify(ok=True)
+
+
 def validate_players(raw, count):
     if not isinstance(raw, list) or len(raw) != count:
         abort(400, f"{count}人分の設定が必要です")
